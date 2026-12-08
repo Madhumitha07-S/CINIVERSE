@@ -1,6 +1,11 @@
-
 import express from "express";
+import cors from "cors";
+
 import Movie from "./models/movie.js";
+import User from "./models/user.js";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import auth from "./middleware/auth.js";
 
 import {
     searchMovies,
@@ -8,13 +13,182 @@ import {
     searchMoviesByGenre,
     discoverMovies,
     getMovieRecommendations,
+    getMovieCredits,
     getTrendingMovies,
-    getUpcomingMovies
+    getUpcomingMovies,
+    getHiddenGems,
+    getMoviesByRuntime
 } from "./services/tmdb.js";
 
 const app = express();
 
+app.use(cors());
 app.use(express.json());
+
+// ==========================================
+// AUTHENTICATION
+// ==========================================
+
+// Register a new user
+app.post("/auth/register", async (req, res) => {
+    try {
+        const { name, email, password } = req.body;
+
+        if (typeof name !== "string" || !name.trim()) {
+            return res.status(400).json({
+                message: "Please provide your name"
+            });
+        }
+
+        if (
+            typeof email !== "string" ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+        ) {
+            return res.status(400).json({
+                message: "Please provide a valid email address"
+            });
+        }
+
+        if (typeof password !== "string" || password.length < 8) {
+            return res.status(400).json({
+                message: "Password must contain at least 8 characters"
+            });
+        }
+
+        if (!process.env.JWT_SECRET) {
+            return res.status(500).json({
+                message: "JWT_SECRET is not configured on the server"
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        const existingUser = await User.findOne({
+            email: normalizedEmail
+        });
+
+        if (existingUser) {
+            return res.status(409).json({
+                message: "An account with this email already exists"
+            });
+        }
+
+        const passwordHash = await bcrypt.hash(password, 12);
+
+        const user = await User.create({
+            name: name.trim(),
+            email: normalizedEmail,
+            passwordHash
+        });
+
+        const token = jwt.sign(
+            { userId: user._id.toString() },
+            process.env.JWT_SECRET,
+            { expiresIn: "7d" }
+        );
+
+        return res.status(201).json({
+            message: "Account created successfully",
+            token,
+            user: {
+                id: user._id,
+                name: user.name,
+                email: user.email
+            }
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            message: "Error registering user",
+            error: error.message
+        });
+    }
+});
+
+// Log in an existing user
+app.post("/auth/login", async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        if (
+            typeof email !== "string" ||
+            typeof password !== "string" ||
+            !email.trim() ||
+            !password
+        ) {
+            return res.status(400).json({
+                message: "Please provide your email and password"
+            });
+        }
+
+        if (!process.env.JWT_SECRET) {
+            return res.status(500).json({
+                message: "JWT_SECRET is not configured on the server"
+            });
+        }
+
+        const user = await User.findOne({
+            email: email.trim().toLowerCase()
+        });
+
+        if (
+            !user ||
+            !(await bcrypt.compare(password, user.passwordHash))
+        ) {
+            return res.status(401).json({
+                message: "Invalid email or password"
+            });
+        }
+
+        const token = jwt.sign(
+            { userId: user._id.toString() },
+            process.env.JWT_SECRET,
+            { expiresIn: "7d" }
+        );
+
+        return res.json({
+            message: "Login successful",
+            token,
+            user: {
+                id: user._id,
+                name: user.name,
+                email: user.email
+            }
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            message: "Error logging in",
+            error: error.message
+        });
+    }
+});
+
+// Get the currently authenticated user's profile
+app.get("/auth/me", auth, async (req, res) => {
+    try {
+        const user = await User.findById(req.userId)
+            .select("name email createdAt");
+
+        if (!user) {
+            return res.status(404).json({
+                message: "User not found"
+            });
+        }
+
+        return res.json({ user });
+
+    } catch (error) {
+        return res.status(500).json({
+            message: "Error fetching user profile",
+            error: error.message
+        });
+    }
+});
+
+// ==========================================
+// BASIC ROUTES
+// ==========================================
 
 // Home route
 app.get("/", (req, res) => {
@@ -25,6 +199,10 @@ app.get("/", (req, res) => {
 app.get("/about", (req, res) => {
     res.send("Welcome to Cineverse - Your Movie Discovery Platform");
 });
+
+// ==========================================
+// TMDB MOVIE DISCOVERY ROUTES
+// ==========================================
 
 // Get trending movies
 app.get("/movies/trending", async (req, res) => {
@@ -47,6 +225,9 @@ app.get("/movies/trending", async (req, res) => {
             rating: movie.vote_average,
             poster: movie.poster_path
                 ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+                : null,
+            backdrop_path: movie.backdrop_path
+                ? `https://image.tmdb.org/t/p/original${movie.backdrop_path}`
                 : null
         }));
 
@@ -69,11 +250,7 @@ app.get("/movies/upcoming", async (req, res) => {
     try {
         const page = Number(req.query.page || 1);
 
-        if (
-            !Number.isInteger(page) ||
-            page < 1 ||
-            page > 500
-        ) {
+        if (!Number.isInteger(page) || page < 1 || page > 500) {
             return res.status(400).json({
                 message: "Page must be between 1 and 500"
             });
@@ -89,6 +266,9 @@ app.get("/movies/upcoming", async (req, res) => {
             rating: movie.vote_average,
             poster: movie.poster_path
                 ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+                : null,
+            backdrop_path: movie.backdrop_path
+                ? `https://image.tmdb.org/t/p/original${movie.backdrop_path}`
                 : null
         }));
 
@@ -107,11 +287,232 @@ app.get("/movies/upcoming", async (req, res) => {
     }
 });
 
-// Get all saved movies from MongoDB
-app.get("/movies", async (req, res) => {
+// Get potential hidden gem movies
+
+// Get potential hidden gem movies
+
+app.get("/movies/hidden-gems", async (req, res) => {
     try {
-        const movies = await Movie.find();
+        const page = Number(req.query.page || 1);
+        const language = req.query.language || null;
+
+        // Hidden Gems selection criteria
+        const criteria = {
+            minimumRating: 7.5,
+            minimumVotes: 100,
+            maximumVotes: 3000,
+            maximumPopularity: 10,
+            requiresPoster: true,
+            requiresOverview: true,
+            releasedMoviesOnly: true
+        };
+
+        // Validate language
+        if (
+            language !== null &&
+            (
+                typeof language !== "string" ||
+                !/^[a-z]{2}$/i.test(language)
+            )
+        ) {
+            return res.status(400).json({
+                message: "Language must be a valid 2-letter code, such as ta, en, or hi"
+            });
+        }
+
+        // Validate page
+        if (!Number.isInteger(page) || page < 1 || page > 500) {
+            return res.status(400).json({
+                message: "Page must be between 1 and 500"
+            });
+        }
+
+        const limit = 20;
+        const startIndex = (page - 1) * limit;
+        const requiredMovies = startIndex + limit + 1;
+
+        const matchingMovies = [];
+
+        let tmdbPage = 1;
+        let totalPages = 0;
+
+        // Fetch movies from TMDB until enough matching movies are found
+        while (
+            matchingMovies.length < requiredMovies &&
+            tmdbPage <= 500
+        ) {
+            const result = await getHiddenGems(
+                tmdbPage,
+                language ? language.toLowerCase() : null
+            );
+
+            totalPages = result.total_pages;
+
+            // Apply Hidden Gems filtering criteria
+            const filteredMovies = result.results.filter(movie =>
+                movie.popularity <= criteria.maximumPopularity &&
+                movie.vote_count >= criteria.minimumVotes &&
+                movie.vote_count <= criteria.maximumVotes &&
+                movie.vote_average >= criteria.minimumRating &&
+                movie.poster_path &&
+                movie.overview?.trim() &&
+                movie.release_date &&
+                movie.release_date <= new Date().toISOString().split("T")[0]
+            );
+
+            matchingMovies.push(...filteredMovies);
+
+            // Stop if all TMDB pages have been checked
+            if (tmdbPage >= totalPages) {
+                break;
+            }
+
+            tmdbPage++;
+        }
+
+        // Apply frontend pagination
+        const pageMovies = matchingMovies.slice(
+            startIndex,
+            startIndex + limit
+        );
+
+        const hasNextPage =
+            matchingMovies.length > startIndex + limit;
+
+        // Format movie information
+        const formattedMovies = pageMovies.map(movie => ({
+            tmdbId: movie.id,
+            title: movie.title,
+            overview: movie.overview,
+            releaseDate: movie.release_date,
+            rating: movie.vote_average,
+            voteCount: movie.vote_count,
+            popularity: movie.popularity,
+            language: movie.original_language,
+
+            poster: movie.poster_path
+                ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+                : null,
+
+            backdrop_path: movie.backdrop_path
+                ? `https://image.tmdb.org/t/p/original${movie.backdrop_path}`
+                : null
+        }));
+
+        return res.json({
+            feature: "Potential Hidden Gems",
+
+            selectedLanguage: language
+                ? language.toLowerCase()
+                : "all",
+
+            criteria,
+
+            currentPage: page,
+            moviesReturned: formattedMovies.length,
+            hasNextPage,
+            movies: formattedMovies
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            message: "Error fetching hidden gems",
+            error: error.response?.data || error.message
+        });
+    }
+});
+
+
+// Get movies based on runtime
+app.get("/movies/by-runtime", async (req, res) => {
+    try {
+        const maxRuntime = Number(req.query.maxRuntime);
+
+        const minRuntime = req.query.minRuntime !== undefined
+            ? Number(req.query.minRuntime)
+            : undefined;
+
+        const page = Number(req.query.page || 1);
+
+        if (
+            req.query.maxRuntime === undefined ||
+            !Number.isInteger(maxRuntime) ||
+            maxRuntime < 1 ||
+            maxRuntime > 500
+        ) {
+            return res.status(400).json({
+                message: "Please provide a valid maximum runtime"
+            });
+        }
+
+        if (
+            minRuntime !== undefined &&
+            (
+                !Number.isInteger(minRuntime) ||
+                minRuntime < 0 ||
+                minRuntime >= maxRuntime
+            )
+        ) {
+            return res.status(400).json({
+                message: "Minimum runtime must be non-negative and less than maximum runtime"
+            });
+        }
+
+        if (!Number.isInteger(page) || page < 1 || page > 500) {
+            return res.status(400).json({
+                message: "Page must be between 1 and 500"
+            });
+        }
+
+        const result = await getMoviesByRuntime(
+            maxRuntime,
+            page,
+            minRuntime
+        );
+
+        const movies = result.results.map((movie) => ({
+            tmdbId: movie.id,
+            title: movie.title,
+            overview: movie.overview,
+            releaseDate: movie.release_date,
+            rating: movie.vote_average,
+            voteCount: movie.vote_count,
+            poster: movie.poster_path
+                ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+                : null
+        }));
+
+        res.json({
+            feature: "Runtime-Based Recommendations",
+            maximumRuntime: maxRuntime,
+            minimumRuntime: minRuntime ?? null,
+            currentPage: result.page,
+            totalPages: result.total_pages,
+            totalResults: result.total_results,
+            movies
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            message: "Error fetching movies by runtime",
+            error: error.response?.data || error.message
+        });
+    }
+});
+
+// ==========================================
+// USER-SPECIFIC SAVED MOVIE ROUTES
+// ==========================================
+
+// Get all saved movies from MongoDB
+app.get("/movies", auth, async (req, res) => {
+    try {
+        const movies = await Movie.find({
+            userId: req.userId
+        });
+
         res.json(movies);
+
     } catch (error) {
         res.status(500).json({
             message: "Error fetching movies",
@@ -120,8 +521,8 @@ app.get("/movies", async (req, res) => {
     }
 });
 
-// Get movies in pages with validation and pagination details
-app.get("/movies/paginated", async (req, res) => {
+// Get movies with pagination
+app.get("/movies/paginated", auth, async (req, res) => {
     try {
         const page = Number(req.query.page ?? 1);
         const limit = Number(req.query.limit ?? 5);
@@ -140,11 +541,16 @@ app.get("/movies/paginated", async (req, res) => {
 
         const skip = (page - 1) * limit;
 
-        const movies = await Movie.find()
+        const movies = await Movie.find({
+            userId: req.userId
+        })
             .skip(skip)
             .limit(limit);
 
-        const totalMovies = await Movie.countDocuments();
+        const totalMovies = await Movie.countDocuments({
+            userId: req.userId
+        });
+
         const totalPages = Math.ceil(totalMovies / limit);
 
         res.json({
@@ -165,11 +571,16 @@ app.get("/movies/paginated", async (req, res) => {
     }
 });
 
-// Get only favorite movies
-app.get("/movies/favorites", async (req, res) => {
+// Get favorite movies
+app.get("/movies/favorites", auth, async (req, res) => {
     try {
-        const favoriteMovies = await Movie.find({ isFavorite: true });
+        const favoriteMovies = await Movie.find({
+            userId: req.userId,
+            isFavorite: true
+        });
+
         res.json(favoriteMovies);
+
     } catch (error) {
         res.status(500).json({
             message: "Error fetching favorite movies",
@@ -178,10 +589,11 @@ app.get("/movies/favorites", async (req, res) => {
     }
 });
 
-// Get all watchlist movies
-app.get("/movies/watchlist", async (req, res) => {
+// Get watchlist movies
+app.get("/movies/watchlist", auth, async (req, res) => {
     try {
         const movies = await Movie.find({
+            userId: req.userId,
             isWatchlisted: true
         });
 
@@ -195,8 +607,8 @@ app.get("/movies/watchlist", async (req, res) => {
     }
 });
 
-// Get top-rated movies from MongoDB
-app.get("/movies/top-rated", async (req, res) => {
+// Get top-rated movies
+app.get("/movies/top-rated", auth, async (req, res) => {
     try {
         const minRating = Number(req.query.minRating);
 
@@ -211,10 +623,12 @@ app.get("/movies/top-rated", async (req, res) => {
         }
 
         const movies = await Movie.find({
+            userId: req.userId,
             rating: { $gte: minRating }
         });
 
         res.json(movies);
+
     } catch (error) {
         res.status(500).json({
             message: "Error fetching top-rated movies",
@@ -224,7 +638,7 @@ app.get("/movies/top-rated", async (req, res) => {
 });
 
 // Sort saved movies
-app.get("/movies/sort", async (req, res) => {
+app.get("/movies/sort", auth, async (req, res) => {
     try {
         const sortBy = req.query.by || "rating";
         const order = req.query.order || "desc";
@@ -243,11 +657,14 @@ app.get("/movies/sort", async (req, res) => {
 
         const sortOrder = order === "asc" ? 1 : -1;
 
-        const movies = await Movie.find().sort({
+        const movies = await Movie.find({
+            userId: req.userId
+        }).sort({
             [sortBy]: sortOrder
         });
 
         res.json(movies);
+
     } catch (error) {
         res.status(500).json({
             message: "Error sorting movies",
@@ -256,8 +673,8 @@ app.get("/movies/sort", async (req, res) => {
     }
 });
 
-// Add a movie directly to MongoDB with input validation
-app.post("/movies", async (req, res) => {
+// Add a movie directly to MongoDB
+app.post("/movies", auth, async (req, res) => {
     try {
         const { title, rating } = req.body;
 
@@ -281,12 +698,23 @@ app.post("/movies", async (req, res) => {
             });
         }
 
-        const newMovie = await Movie.create(req.body);
+        const newMovie = await Movie.create({
+            userId: req.userId,
+            tmdbId: req.body.tmdbId,
+            title: req.body.title.trim(),
+            overview: req.body.overview,
+            releaseDate: req.body.releaseDate,
+            rating: req.body.rating,
+            poster: req.body.poster,
+            isFavorite: req.body.isFavorite ?? false,
+            isWatchlisted: req.body.isWatchlisted ?? false
+        });
 
         res.status(201).json({
             message: "Movie added successfully",
             movie: newMovie
         });
+
     } catch (error) {
         res.status(400).json({
             message: "Invalid movie data",
@@ -295,7 +723,11 @@ app.post("/movies", async (req, res) => {
     }
 });
 
-// Search movies using TMDB API
+// ==========================================
+// PUBLIC TMDB SEARCH AND DISCOVERY
+// ==========================================
+
+// Search movies using TMDB
 app.get("/movies/search", async (req, res) => {
     try {
         const title = req.query.title;
@@ -320,6 +752,7 @@ app.get("/movies/search", async (req, res) => {
         }));
 
         res.json(formattedMovies);
+
     } catch (error) {
         res.status(500).json({
             message: "Error searching movies",
@@ -372,7 +805,7 @@ app.get("/movies/genre", async (req, res) => {
     }
 });
 
-// Discover movies using multiple filters
+// Discover movies with filters
 app.get("/movies/discover", async (req, res) => {
     try {
         const {
@@ -553,8 +986,11 @@ app.get("/movies/discover", async (req, res) => {
     }
 });
 
-// Advanced search for saved movies
-app.get("/movies/advanced-search", async (req, res) => {
+// ==========================================
+// ADVANCED SEARCH FOR A USER'S SAVED MOVIES
+// ==========================================
+
+app.get("/movies/advanced-search", auth, async (req, res) => {
     try {
         const {
             title,
@@ -627,12 +1063,14 @@ app.get("/movies/advanced-search", async (req, res) => {
             };
         }
 
-        if (minRating !== undefined && maxRating !== undefined) {
-            if (Number(minRating) > Number(maxRating)) {
-                return res.status(400).json({
-                    message: "Minimum rating cannot exceed maximum rating"
-                });
-            }
+        if (
+            minRating !== undefined &&
+            maxRating !== undefined &&
+            Number(minRating) > Number(maxRating)
+        ) {
+            return res.status(400).json({
+                message: "Minimum rating cannot exceed maximum rating"
+            });
         }
 
         if (year !== undefined) {
@@ -681,7 +1119,10 @@ app.get("/movies/advanced-search", async (req, res) => {
 
         const sortOrder = order === "asc" ? 1 : -1;
 
-        const movies = await Movie.find(filter).sort({
+        const movies = await Movie.find({
+            ...filter,
+            userId: req.userId
+        }).sort({
             [sortBy]: sortOrder
         });
 
@@ -699,8 +1140,11 @@ app.get("/movies/advanced-search", async (req, res) => {
     }
 });
 
-// Save a movie from TMDB to MongoDB
-app.post("/movies/save", async (req, res) => {
+// ==========================================
+// SAVE A MOVIE FROM TMDB TO MONGODB
+// ==========================================
+
+app.post("/movies/save", auth, async (req, res) => {
     try {
         const { tmdbId } = req.body;
 
@@ -710,7 +1154,10 @@ app.post("/movies/save", async (req, res) => {
             });
         }
 
-        const existingMovie = await Movie.findOne({ tmdbId });
+        const existingMovie = await Movie.findOne({
+            tmdbId: Number(tmdbId),
+            userId: req.userId
+        });
 
         if (existingMovie) {
             return res.status(409).json({
@@ -722,6 +1169,7 @@ app.post("/movies/save", async (req, res) => {
         const movie = await getMovieDetails(tmdbId);
 
         const savedMovie = await Movie.create({
+            userId: req.userId,
             tmdbId: movie.id,
             title: movie.title,
             overview: movie.overview,
@@ -736,6 +1184,7 @@ app.post("/movies/save", async (req, res) => {
             message: "Movie saved successfully",
             movie: savedMovie
         });
+
     } catch (error) {
         res.status(500).json({
             message: "Error saving movie",
@@ -743,6 +1192,10 @@ app.post("/movies/save", async (req, res) => {
         });
     }
 });
+
+// ==========================================
+// MOVIE DETAILS AND CAST
+// ==========================================
 
 // Get movie details from TMDB
 app.get("/movies/tmdb/:tmdbId", async (req, res) => {
@@ -758,10 +1211,16 @@ app.get("/movies/tmdb/:tmdbId", async (req, res) => {
             rating: movie.vote_average,
             runtime: movie.runtime,
             genres: movie.genres,
+
             poster: movie.poster_path
                 ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+                : null,
+
+            backdrop_path: movie.backdrop_path
+                ? `https://image.tmdb.org/t/p/original${movie.backdrop_path}`
                 : null
         });
+
     } catch (error) {
         res.status(500).json({
             message: "Error fetching movie details",
@@ -770,7 +1229,259 @@ app.get("/movies/tmdb/:tmdbId", async (req, res) => {
     }
 });
 
-// Get movie recommendations from TMDB
+// Get movie cast and crew
+app.get("/movies/:tmdbId/credits", async (req, res) => {
+    try {
+        const movieId = Number(req.params.tmdbId);
+
+        if (!Number.isInteger(movieId) || movieId <= 0) {
+            return res.status(400).json({
+                message: "Please provide a valid TMDB movie ID"
+            });
+        }
+
+        const credits = await getMovieCredits(movieId);
+
+        res.json({
+            movieId,
+            totalCast: credits.cast.length,
+            cast: credits.cast.map((person) => ({
+                id: person.id,
+                name: person.name,
+                character: person.character,
+                profile: person.profile_path
+                    ? `https://image.tmdb.org/t/p/w500${person.profile_path}`
+                    : null
+            })),
+            crew: credits.crew.map((person) => ({
+                id: person.id,
+                name: person.name,
+                department: person.department,
+                job: person.job,
+                profile: person.profile_path
+                    ? `https://image.tmdb.org/t/p/w500${person.profile_path}`
+                    : null
+            }))
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            message: "Error fetching movie cast and crew",
+            error: error.response?.data || error.message
+        });
+    }
+});
+
+// ==========================================
+// PERSONALIZED RECOMMENDATIONS
+// ==========================================
+
+
+app.get("/movies/personalized-recommendations", auth, async (req, res) => {
+    try {
+        // 1. Fetch all favorite movies for the logged-in user
+        const favoriteMovies = await Movie.find({
+            userId: req.userId,
+            isFavorite: true
+        }).select("tmdbId title");
+
+        if (favoriteMovies.length === 0) {
+            return res.json({
+                message: "Add movies to your favorites to get personalized recommendations",
+                basedOn: [],
+                preferredLanguage: null,
+                totalResults: 0,
+                recommendations: []
+            });
+        }
+
+        // 2. Helper function to process TMDB requests in batches
+        const runInBatches = async (items, task, batchSize = 5) => {
+            const results = [];
+
+            for (let i = 0; i < items.length; i += batchSize) {
+                const batch = items.slice(i, i + batchSize);
+
+                const batchResults = await Promise.all(
+                    batch.map(item =>
+                        task(item).catch(error => {
+                            console.error("TMDB request failed:", error.message);
+                            return null;
+                        })
+                    )
+                );
+
+                results.push(...batchResults);
+            }
+
+            return results;
+        };
+
+        // 3. Fetch details of all favorite movies
+        const favoriteDetails = await runInBatches(
+            favoriteMovies,
+            movie => getMovieDetails(movie.tmdbId)
+        );
+
+        // 4. Calculate preferred languages and genres
+        const languageCounts = new Map();
+        const genreCounts = new Map();
+
+        favoriteDetails.forEach(details => {
+            if (!details) return;
+
+            if (details.original_language) {
+                const language = details.original_language;
+
+                languageCounts.set(
+                    language,
+                    (languageCounts.get(language) || 0) + 1
+                );
+            }
+
+            (details.genres || []).forEach(genre => {
+                genreCounts.set(
+                    genre.id,
+                    (genreCounts.get(genre.id) || 0) + 1
+                );
+            });
+        });
+
+        // 5. Find the user's dominant language
+        let preferredLanguage = null;
+        let languageShare = 0;
+
+        if (languageCounts.size > 0) {
+            const sortedLanguages = [...languageCounts.entries()]
+                .sort((a, b) => b[1] - a[1]);
+
+            preferredLanguage = sortedLanguages[0][0];
+
+            const totalLanguages = [...languageCounts.values()]
+                .reduce((total, count) => total + count, 0);
+
+            languageShare = sortedLanguages[0][1] / totalLanguages;
+        }
+
+        // Apply language filtering when one language makes up at least 60%
+        const shouldFilterLanguage = languageShare >= 0.6;
+
+        // 6. Get recommendations from every favorite movie
+        const recommendationResponses = await runInBatches(
+            favoriteMovies,
+            movie => getMovieRecommendations(movie.tmdbId)
+        );
+
+        const favoriteIds = new Set(
+            favoriteMovies.map(movie => Number(movie.tmdbId))
+        );
+
+        const recommendationMap = new Map();
+
+        // 7. Combine and score recommendations
+        recommendationResponses.forEach(response => {
+            if (!response || !response.results) return;
+
+            response.results.forEach(movie => {
+                const movieId = Number(movie.id);
+
+                // Exclude movies already in Favorites
+                if (favoriteIds.has(movieId)) return;
+
+                // Respect the dominant language preference
+                if (
+                    shouldFilterLanguage &&
+                    movie.original_language !== preferredLanguage
+                ) {
+                    return;
+                }
+
+                // Find matching genres
+                const matchingGenres = (movie.genre_ids || [])
+                    .filter(id => genreCounts.has(id));
+
+                const genreScore = matchingGenres.reduce(
+                    (total, id) => total + genreCounts.get(id),
+                    0
+                );
+
+                const languageScore =
+                    preferredLanguage &&
+                    movie.original_language === preferredLanguage
+                        ? 100
+                        : 0;
+
+                const ratingScore = (movie.vote_average || 0) * 0.1;
+
+                const totalScore =
+                    genreScore + languageScore + ratingScore;
+
+                if (!recommendationMap.has(movieId)) {
+                    recommendationMap.set(movieId, {
+                        tmdbId: movie.id,
+                        title: movie.title,
+                        overview: movie.overview,
+                        releaseDate: movie.release_date,
+                        rating: movie.vote_average,
+                        poster: movie.poster_path
+                            ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+                            : null,
+                        score: totalScore,
+                        matchingGenres: matchingGenres.length
+                    });
+                } else {
+                    const existing = recommendationMap.get(movieId);
+
+                    // Keep the strongest score for duplicate recommendations
+                    existing.score = Math.max(
+                        existing.score,
+                        totalScore
+                    );
+
+                    existing.matchingGenres = Math.max(
+                        existing.matchingGenres,
+                        matchingGenres.length
+                    );
+                }
+            });
+        });
+
+        // 8. Sort by preference score and select the top 20
+        const recommendations = Array.from(
+            recommendationMap.values()
+        )
+            .sort((a, b) =>
+                b.score - a.score ||
+                b.rating - a.rating
+            )
+            .slice(0, 20)
+            .map(({ score, matchingGenres, ...movie }) => movie);
+
+        // 9. Return recommendations to the frontend
+        return res.json({
+            basedOn: favoriteMovies.map(movie => ({
+                tmdbId: movie.tmdbId,
+                title: movie.title
+            })),
+            preferredLanguage: shouldFilterLanguage
+                ? preferredLanguage
+                : null,
+            totalResults: recommendations.length,
+            recommendations
+        });
+
+    } catch (error) {
+        console.error("Personalized recommendations error:", error);
+
+        return res.status(500).json({
+            message: "Error generating personalized recommendations",
+            error: error.response?.data || error.message
+        });
+    }
+});
+
+
+// Get recommendations for one particular movie
 app.get("/movies/:tmdbId/recommendations", async (req, res) => {
     try {
         const movieId = Number(req.params.tmdbId);
@@ -808,8 +1519,12 @@ app.get("/movies/:tmdbId/recommendations", async (req, res) => {
     }
 });
 
+// ==========================================
+// UPDATE FAVORITES AND WATCHLIST
+// ==========================================
+
 // Add or remove a movie from watchlist
-app.patch("/movies/:id/watchlist", async (req, res) => {
+app.patch("/movies/:tmdbId/watchlist", auth, async (req, res) => {
     try {
         const { isWatchlisted } = req.body;
 
@@ -819,8 +1534,11 @@ app.patch("/movies/:id/watchlist", async (req, res) => {
             });
         }
 
-        const updatedMovie = await Movie.findByIdAndUpdate(
-            req.params.id,
+        const updatedMovie = await Movie.findOneAndUpdate(
+            {
+                tmdbId: Number(req.params.tmdbId),
+                userId: req.userId
+            },
             { isWatchlisted },
             { new: true, runValidators: true }
         );
@@ -845,9 +1563,10 @@ app.patch("/movies/:id/watchlist", async (req, res) => {
         });
     }
 });
+// Mark or unmark a movie as favorite
 
-// Mark or unmark a saved movie as a favorite
-app.patch("/movies/:id/favorite", async (req, res) => {
+// Mark or unmark a movie as favorite
+app.patch("/movies/:id/favorite", auth, async (req, res) => {
     try {
         const { isFavorite } = req.body;
 
@@ -857,15 +1576,26 @@ app.patch("/movies/:id/favorite", async (req, res) => {
             });
         }
 
-        const updatedMovie = await Movie.findByIdAndUpdate(
-            req.params.id,
+        const tmdbId = Number(req.params.id);
+
+        if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
+            return res.status(400).json({
+                message: "Please provide a valid TMDB movie ID"
+            });
+        }
+
+        const updatedMovie = await Movie.findOneAndUpdate(
+            {
+                tmdbId: tmdbId,
+                userId: req.userId
+            },
             { isFavorite },
             { new: true, runValidators: true }
         );
 
         if (!updatedMovie) {
             return res.status(404).json({
-                message: "Movie not found"
+                message: "Movie not found in your saved movies"
             });
         }
 
@@ -875,6 +1605,7 @@ app.patch("/movies/:id/favorite", async (req, res) => {
                 : "Movie removed from favorites",
             movie: updatedMovie
         });
+
     } catch (error) {
         res.status(500).json({
             message: "Error updating favorite status",
@@ -883,10 +1614,19 @@ app.patch("/movies/:id/favorite", async (req, res) => {
     }
 });
 
-// Get a saved movie by its MongoDB ID
-app.get("/movies/:id", async (req, res) => {
+
+// ==========================================
+// GET, UPDATE AND DELETE SAVED MOVIES
+// ==========================================
+
+// Get a saved movie by MongoDB ID
+// Get a saved movie by MongoDB ID
+app.get("/movies/:id", auth, async (req, res) => {
     try {
-        const movie = await Movie.findById(req.params.id);
+        const movie = await Movie.findOne({
+            _id: req.params.id,
+            userId: req.userId
+        });
 
         if (!movie) {
             return res.status(404).json({
@@ -895,6 +1635,7 @@ app.get("/movies/:id", async (req, res) => {
         }
 
         res.json(movie);
+
     } catch (error) {
         res.status(500).json({
             message: "Error fetching movie",
@@ -904,11 +1645,32 @@ app.get("/movies/:id", async (req, res) => {
 });
 
 // Update a saved movie
-app.put("/movies/:id", async (req, res) => {
+app.put("/movies/:id", auth, async (req, res) => {
     try {
-        const updatedMovie = await Movie.findByIdAndUpdate(
-            req.params.id,
-            req.body,
+        const allowedUpdates = [
+            "title",
+            "overview",
+            "releaseDate",
+            "rating",
+            "poster",
+            "isFavorite",
+            "isWatchlisted"
+        ];
+
+        const updates = {};
+
+        for (const key of allowedUpdates) {
+            if (req.body[key] !== undefined) {
+                updates[key] = req.body[key];
+            }
+        }
+
+        const updatedMovie = await Movie.findOneAndUpdate(
+            {
+                _id: req.params.id,
+                userId: req.userId
+            },
+            updates,
             { new: true, runValidators: true }
         );
 
@@ -922,6 +1684,7 @@ app.put("/movies/:id", async (req, res) => {
             message: "Movie updated successfully",
             movie: updatedMovie
         });
+
     } catch (error) {
         res.status(500).json({
             message: "Error updating movie",
@@ -931,9 +1694,12 @@ app.put("/movies/:id", async (req, res) => {
 });
 
 // Delete a saved movie
-app.delete("/movies/:id", async (req, res) => {
+app.delete("/movies/:id", auth, async (req, res) => {
     try {
-        const deletedMovie = await Movie.findByIdAndDelete(req.params.id);
+        const deletedMovie = await Movie.findOneAndDelete({
+            _id: req.params.id,
+            userId: req.userId
+        });
 
         if (!deletedMovie) {
             return res.status(404).json({
@@ -945,6 +1711,7 @@ app.delete("/movies/:id", async (req, res) => {
             message: "Movie deleted successfully",
             movie: deletedMovie
         });
+
     } catch (error) {
         res.status(500).json({
             message: "Error deleting movie",
@@ -953,7 +1720,11 @@ app.delete("/movies/:id", async (req, res) => {
     }
 });
 
-// Handle routes that do not exist
+// ==========================================
+// ERROR HANDLING
+// ==========================================
+
+// Handle unknown routes
 app.use((req, res) => {
     res.status(404).json({
         success: false,

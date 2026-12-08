@@ -1,3 +1,4 @@
+
 import axios from "axios";
 
 const tmdb = axios.create({
@@ -21,13 +22,26 @@ export const searchMovies = async (movieName) => {
 // Get details for one movie
 export const getMovieDetails = async (movieId) => {
     const response = await tmdb.get(`/movie/${movieId}`);
-    return response.data;
+
+    return {
+        ...response.data,
+        backdrop_path: response.data.backdrop_path
+    };
 };
 
 // Get movie recommendations
 export const getMovieRecommendations = async (movieId) => {
     const response = await tmdb.get(
         `/movie/${movieId}/recommendations`
+    );
+
+    return response.data;
+};
+
+// Get movie cast and crew
+export const getMovieCredits = async (movieId) => {
+    const response = await tmdb.get(
+        `/movie/${movieId}/credits`
     );
 
     return response.data;
@@ -76,6 +90,7 @@ export const discoverMovies = async (filters) => {
         params.primary_release_year = filters.year;
     }
 
+    // Filter by original language
     if (filters.language) {
         params.with_original_language = filters.language;
     }
@@ -92,11 +107,60 @@ export const discoverMovies = async (filters) => {
         params["vote_count.gte"] = filters.minVotes;
     }
 
+    if (filters.maxVotes !== undefined) {
+        params["vote_count.lte"] = filters.maxVotes;
+    }
+
+    if (filters.maxPopularity !== undefined) {
+        params["popularity.lte"] = filters.maxPopularity;
+    }
+
+    if (filters.minRuntime !== undefined) {
+        params["with_runtime.gte"] = filters.minRuntime;
+    }
+
+    if (filters.maxRuntime !== undefined) {
+        params["with_runtime.lte"] = filters.maxRuntime;
+    }
+
     const response = await tmdb.get("/discover/movie", {
         params
     });
 
     return response.data;
+};
+
+// Find potential hidden gems
+// Supports all languages by default or a selected language
+export const getHiddenGems = async (page = 1, language = null) => {
+    const result = await discoverMovies({
+        minRating: 7.5,
+        minVotes: 100,
+        maxVotes: 5000,
+        maxPopularity: 20,
+        sortBy: "vote_average",
+        order: "desc",
+        page,
+        language
+    });
+
+    return {
+        ...result,
+        results: result.results.filter(movie =>
+            movie.popularity <= 20 &&
+            movie.vote_count >= 100 &&
+            movie.vote_count <= 5000 &&
+            movie.vote_average >= 7.5
+        )
+    };
+};
+
+// Find movies within a runtime range
+export const getMoviesByRuntime = async (maxRuntime, page = 1) => {
+    return discoverMovies({
+        maxRuntime,
+        page
+    });
 };
 
 // Search movies by genre
