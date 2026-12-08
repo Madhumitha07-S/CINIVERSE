@@ -260,61 +260,38 @@ The frontend communicates with the backend through HTTP requests. The backend pr
 
 ## Project Structure
 
-The repository contains both the frontend and backend in a single project.
-
-```text
 INTRO-TO-BACKEND/
-Γöé
-Γö£ΓöÇΓöÇ cineverse-frontend/
-Γöé   Γöé
-Γöé   Γö£ΓöÇΓöÇ public/
-Γöé   Γöé   Γö£ΓöÇΓöÇ favicon.svg
-Γöé   Γöé   ΓööΓöÇΓöÇ icons.svg
-Γöé   Γöé
-Γöé   Γö£ΓöÇΓöÇ src/
-Γöé   Γöé   Γö£ΓöÇΓöÇ assets/
-Γöé   Γöé   Γö£ΓöÇΓöÇ api.js
-Γöé   Γöé   Γö£ΓöÇΓöÇ App.jsx
-Γöé   Γöé   Γö£ΓöÇΓöÇ App.css
-Γöé   Γöé   Γö£ΓöÇΓöÇ index.css
-Γöé   Γöé   Γö£ΓöÇΓöÇ login.jsx
-Γöé   Γöé   Γö£ΓöÇΓöÇ login.css
-Γöé   Γöé   Γö£ΓöÇΓöÇ main.jsx
-Γöé   Γöé   ΓööΓöÇΓöÇ register.jsx
-Γöé   Γöé
-Γöé   Γö£ΓöÇΓöÇ .gitignore
-Γöé   Γö£ΓöÇΓöÇ .oxlintrc.json
-Γöé   Γö£ΓöÇΓöÇ index.html
-Γöé   Γö£ΓöÇΓöÇ package.json
-Γöé   Γö£ΓöÇΓöÇ package-lock.json
-Γöé   ΓööΓöÇΓöÇ vite.config.js
-Γöé
-Γö£ΓöÇΓöÇ src/
-Γöé   ΓööΓöÇΓöÇ config/
-Γöé       Γöé
-Γöé       Γö£ΓöÇΓöÇ middleware/
-Γöé       Γöé   ΓööΓöÇΓöÇ auth.js
-Γöé       Γöé
-Γöé       Γö£ΓöÇΓöÇ models/
-Γöé       Γöé   Γö£ΓöÇΓöÇ movie.js
-Γöé       Γöé   ΓööΓöÇΓöÇ user.js
-Γöé       Γöé
-Γöé       Γö£ΓöÇΓöÇ routes/
-Γöé       Γöé   Γö£ΓöÇΓöÇ movieRoutes.js
-Γöé       Γöé   ΓööΓöÇΓöÇ authRoutes.js
-Γöé       Γöé
-Γöé       Γö£ΓöÇΓöÇ services/
-Γöé       Γöé   ΓööΓöÇΓöÇ tmdb.js
-Γöé       Γöé
-Γöé       Γö£ΓöÇΓöÇ app.js
-Γöé       Γö£ΓöÇΓöÇ database.js
-Γöé       ΓööΓöÇΓöÇ server.js
-Γöé
-Γö£ΓöÇΓöÇ .gitignore
-Γö£ΓöÇΓöÇ package.json
-Γö£ΓöÇΓöÇ package-lock.json
-ΓööΓöÇΓöÇ README.md
-```
+│
+├── cineverse-frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── assets/
+│   │   ├── api.js
+│   │   ├── App.jsx
+│   │   ├── App.css
+│   │   ├── index.css
+│   │   ├── login.jsx
+│   │   ├── main.jsx
+│   │   └── register.jsx
+│   ├── .gitignore
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
+│
+├── src/
+│   └── config/
+│       ├── middleware/
+│       ├── models/
+│       ├── routes/
+│       ├── services/
+│       ├── app.js
+│       ├── database.js
+│       └── server.js
+│
+├── .gitignore
+├── package.json
+├── package-lock.json
+└── README.md
 
 ### Frontend Directory
 
@@ -322,16 +299,16 @@ INTRO-TO-BACKEND/
 
 Contains the React application.
 
-- `public/` ΓÇô Static assets used by the frontend.
-- `src/assets/` ΓÇô Frontend assets.
-- `src/api.js` ΓÇô API communication with the backend.
-- `src/App.jsx` ΓÇô Main application component.
-- `src/App.css` ΓÇô Main application styling.
-- `src/index.css` ΓÇô Global styling.
-- `src/login.jsx` ΓÇô Login interface.
-- `src/register.jsx` ΓÇô Registration interface.
-- `src/main.jsx` ΓÇô React application entry point.
-- `vite.config.js` ΓÇô Vite configuration.
+- `public/` – Static assets used by the frontend.
+- `src/assets/` – Frontend assets.
+- `src/api.js` – Handles API communication with the backend.
+- `src/App.jsx` – Main application component.
+- `src/App.css` – Main application styling.
+- `src/index.css` – Global styling.
+- `src/login.jsx` – Login interface.
+- `src/register.jsx` – Registration interface.
+- `src/main.jsx` – React application entry point.
+- `vite.config.js` – Vite configuration.
 
 ### Backend Directory
 
