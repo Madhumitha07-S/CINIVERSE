@@ -47,28 +47,82 @@ The backend is built using Node.js and Express.js. The React frontend is current
 
 ## Project Structure
 
-```text
 INTRO-TO-BACKEND/
+│
+├── cineverse-frontend/
+│   │
+│   ├── public/
+│   │   ├── favicon.svg
+│   │   └── icons.svg
+│   │
+│   ├── src/
+│   │   ├── assets/
+│   │   │
+│   │   ├── components/
+│   │   │   ├── Navbar.jsx
+│   │   │   ├── Sidebar.jsx
+│   │   │   ├── MovieCard.jsx
+│   │   │   ├── MovieRow.jsx
+│   │   │   ├── SearchBar.jsx
+│   │   │   ├── CastCard.jsx
+│   │   │   └── CrewCard.jsx
+│   │   │
+│   │   ├── pages/
+│   │   │   ├── Home.jsx
+│   │   │   ├── Trending.jsx
+│   │   │   ├── ComingSoon.jsx
+│   │   │   ├── Recommended.jsx
+│   │   │   ├── WorthYourWatch.jsx
+│   │   │   ├── Favorites.jsx
+│   │   │   ├── Watchlist.jsx
+│   │   │   ├── MovieDetails.jsx
+│   │   │   ├── Login.jsx
+│   │   │   └── Register.jsx
+│   │   │
+│   │   ├── services/
+│   │   │   └── api.js
+│   │   │
+│   │   ├── context/
+│   │   │   └── AuthContext.jsx
+│   │   │
+│   │   ├── styles/
+│   │   │   ├── App.css
+│   │   │   ├── index.css
+│   │   │   └── login.css
+│   │   │
+│   │   ├── App.jsx
+│   │   └── main.jsx
+│   │
+│   ├── .gitignore
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
 │
 ├── src/
 │   └── config/
-│       ├── app.js
-│       ├── constants.js
-│       ├── database.js
-│       ├── server.js
+│       ├── middleware/
+│       │   └── auth.js
 │       │
 │       ├── models/
-│       │   └── movie.js
+│       │   ├── movie.js
+│       │   └── user.js
 │       │
-│       └── services/
-│           └── tmdb.js
+│       ├── routes/
+│       │   ├── movieRoutes.js
+│       │   └── authRoutes.js
+│       │
+│       ├── services/
+│       │   └── tmdb.js
+│       │
+│       ├── app.js
+│       ├── database.js
+│       └── server.js
 │
 ├── .env
 ├── .gitignore
 ├── package.json
 ├── package-lock.json
-└── README.MD
-```
+└── README.md
 
 ## Installation and Setup
 
